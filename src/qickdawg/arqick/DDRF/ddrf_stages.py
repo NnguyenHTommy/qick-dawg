@@ -1,15 +1,5 @@
 '''
-DDRF stages, written once and played by both sides.
-DDRFStages holds the stages (the gate lists of the Efficient Code Gate Order and Logical State Tomography docs).
-Every stage is built from four calls:
-    e_pulse(phase_deg, pi=False)                                MW pulse on the electron: a pi/2, or a pi
-    ddrf_gate(qubit, n, axis, conditional_gate, amplitude)      DDRF gate on q1 or q2: XY8 train (MW) + RF pulses
-    frame_update(qubit, angle_deg)                              n RZ on a 13C: shifts the phase of its later RF pulses
-    repump_wait()                                               red re-pump of the electron (the lasers are in ARTIQ)
-DDRFStagesQick (below) plays them as MW pulses on QICK. ARQICK_DDRF_Stages (arqick_artiq_ddrf_stages.py) plays the same
-stages as the siglent RF waveform and the laser timing, so the MW and RF halves of a stage always match.
-q1 = the 13C with the larger |A_par| (helper), q2 = the other 13C (data). RF axis psi: (cos psi, sin psi), 0 = x,
-pi/2 = y; the CROTY(-+pi/2) of the reduced swap sits at -pi/2.
+Helper methods for the effcient QEC
 '''
 import numpy as np
 
@@ -93,10 +83,16 @@ class DDRFStages:
         self.frame_update("q2", -90)
 
     # STAGE 5: one measurement setting per set of runs. <P> = 2 x (fraction of runs with a photon) - 1
+    # On each 13C that takes part: its DDRF gate (for Z, after the turn n RY(pi/2)) and no RF pulse after it, as in Mo's
+    # Figs. 5-2 and 5-9. The readout only sees the difference between the gate's ms=0 and ms=-1 halves (a pi turn about
+    # its axis), which a later RF pulse would not change. The setting ends with e RY(pi/2) when both 13C take part and
+    # with e RX(pi/2) when only one does
     def tomography(self, setting):
-        # the measurement setting picked in the ARTIQ GUI: XX, XZ, YY, ZX or ZZ
+        # the measurement setting picked in the ARTIQ GUI. "XZ" = X on q1 and Z on q2, read together in one run;
+        # "I" = that 13C takes no part
         tomographies = {"XX": self.xx_tomography, "XZ": self.xz_tomography, "YY": self.yy_tomography,
-                        "ZX": self.zx_tomography, "ZZ": self.zz_tomography}
+                        "ZX": self.zx_tomography, "ZZ": self.zz_tomography, "ZI": self.zi_tomography,
+                        "IZ": self.iz_tomography}
         tomographies[setting]()
 
     def xx_tomography(self):
@@ -107,14 +103,8 @@ class DDRFStages:
         # e-n CROTX(pi/2) on q1
         self.ddrf_gate("q1", self.n_cpmg_crxpi2_q1, 0)
 
-        # n RX(-pi/2) on q1 (with the gate above: X on q1 if ms=-1)
-        self.ddrf_gate("q1", self.n_cpmg_rxpi2_q1, np.pi, conditional_gate=False)
-
         # e-n CROTX(pi/2) on q2
         self.ddrf_gate("q2", self.n_cpmg_crxpi2_q2, 0)
-
-        # n RX(-pi/2) on q2 (X on q2 if ms=-1)
-        self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, np.pi, conditional_gate=False)
 
         # e RY(pi/2), then the red spin readout (ARTIQ)
         self.e_pulse(90)
@@ -127,20 +117,11 @@ class DDRFStages:
         # e-n CROTX(pi/2) on q1
         self.ddrf_gate("q1", self.n_cpmg_crxpi2_q1, 0)
 
-        # n RX(-pi/2) on q1 (X on q1 if ms=-1)
-        self.ddrf_gate("q1", self.n_cpmg_rxpi2_q1, np.pi, conditional_gate=False)
-
         # n RY(pi/2) on q2: turns q2 so its z axis lies along x
         self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, np.pi / 2, conditional_gate=False)
 
         # e-n CROTX(pi/2) on q2
         self.ddrf_gate("q2", self.n_cpmg_crxpi2_q2, 0)
-
-        # n RX(-pi/2) on q2
-        self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, np.pi, conditional_gate=False)
-
-        # n RY(-pi/2) on q2: turns q2 back (with the three above: Z on q2 if ms=-1)
-        self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, -np.pi / 2, conditional_gate=False)
 
         # e RY(pi/2), then the red spin readout (ARTIQ)
         self.e_pulse(90)
@@ -153,14 +134,8 @@ class DDRFStages:
         # e-n CROTY(pi/2) on q1
         self.ddrf_gate("q1", self.n_cpmg_crxpi2_q1, np.pi / 2)
 
-        # n RY(-pi/2) on q1 (with the gate above: Y on q1 if ms=-1)
-        self.ddrf_gate("q1", self.n_cpmg_rxpi2_q1, -np.pi / 2, conditional_gate=False)
-
         # e-n CROTY(pi/2) on q2
         self.ddrf_gate("q2", self.n_cpmg_crxpi2_q2, np.pi / 2)
-
-        # n RY(-pi/2) on q2 (Y on q2 if ms=-1)
-        self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, -np.pi / 2, conditional_gate=False)
 
         # e RY(pi/2), then the red spin readout (ARTIQ)
         self.e_pulse(90)
@@ -176,23 +151,14 @@ class DDRFStages:
         # e-n CROTX(pi/2) on q1
         self.ddrf_gate("q1", self.n_cpmg_crxpi2_q1, 0)
 
-        # n RX(-pi/2) on q1
-        self.ddrf_gate("q1", self.n_cpmg_rxpi2_q1, np.pi, conditional_gate=False)
-
-        # n RY(-pi/2) on q1: turns q1 back (with the three above: Z on q1 if ms=-1)
-        self.ddrf_gate("q1", self.n_cpmg_rxpi2_q1, -np.pi / 2, conditional_gate=False)
-
         # e-n CROTX(pi/2) on q2
         self.ddrf_gate("q2", self.n_cpmg_crxpi2_q2, 0)
-
-        # n RX(-pi/2) on q2 (X on q2 if ms=-1)
-        self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, np.pi, conditional_gate=False)
 
         # e RY(pi/2), then the red spin readout (ARTIQ)
         self.e_pulse(90)
 
     def zz_tomography(self):
-        # 5e ZZ
+        # 5e ZZ (also Stage Benchmark Test 1)
         # e RY(pi/2)
         self.e_pulse(90)
 
@@ -202,11 +168,33 @@ class DDRFStages:
         # e-n CROTX(pi/2) on q1
         self.ddrf_gate("q1", self.n_cpmg_crxpi2_q1, 0)
 
-        # n RX(-pi/2) on q1
-        self.ddrf_gate("q1", self.n_cpmg_rxpi2_q1, np.pi, conditional_gate=False)
+        # n RY(pi/2) on q2: turns q2 so its z axis lies along x
+        self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, np.pi / 2, conditional_gate=False)
 
-        # n RY(-pi/2) on q1: turns q1 back (Z on q1 if ms=-1)
-        self.ddrf_gate("q1", self.n_cpmg_rxpi2_q1, -np.pi / 2, conditional_gate=False)
+        # e-n CROTX(pi/2) on q2
+        self.ddrf_gate("q2", self.n_cpmg_crxpi2_q2, 0)
+
+        # e RY(pi/2), then the red spin readout (ARTIQ)
+        self.e_pulse(90)
+
+    def zi_tomography(self):
+        # ZI: Z of q1 only (Stage Benchmark Test 1)
+        # e RY(pi/2)
+        self.e_pulse(90)
+
+        # n RY(pi/2) on q1: turns q1 so its z axis lies along x
+        self.ddrf_gate("q1", self.n_cpmg_rxpi2_q1, np.pi / 2, conditional_gate=False)
+
+        # e-n CROTX(pi/2) on q1
+        self.ddrf_gate("q1", self.n_cpmg_crxpi2_q1, 0)
+
+        # e RX(pi/2) (only one 13C takes part), then the red spin readout (ARTIQ)
+        self.e_pulse(0)
+
+    def iz_tomography(self):
+        # IZ: Z of q2 only (Stage Benchmark Test 1)
+        # e RY(pi/2)
+        self.e_pulse(90)
 
         # n RY(pi/2) on q2: turns q2 so its z axis lies along x
         self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, np.pi / 2, conditional_gate=False)
@@ -214,14 +202,8 @@ class DDRFStages:
         # e-n CROTX(pi/2) on q2
         self.ddrf_gate("q2", self.n_cpmg_crxpi2_q2, 0)
 
-        # n RX(-pi/2) on q2
-        self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, np.pi, conditional_gate=False)
-
-        # n RY(-pi/2) on q2: turns q2 back (Z on q2 if ms=-1)
-        self.ddrf_gate("q2", self.n_cpmg_rxpi2_q2, -np.pi / 2, conditional_gate=False)
-
-        # e RY(pi/2), then the red spin readout (ARTIQ)
-        self.e_pulse(90)
+        # e RX(pi/2) (only one 13C takes part), then the red spin readout (ARTIQ)
+        self.e_pulse(0)
 
 
 class DDRFStagesQick(DDRFStages):
