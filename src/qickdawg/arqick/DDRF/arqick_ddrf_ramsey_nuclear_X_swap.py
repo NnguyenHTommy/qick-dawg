@@ -33,6 +33,9 @@ class RamseyNuclearXSwapDDRF(StandardOps, NVAveragerProgram):
         self.init()
         self.synci(200)  # give processor some time to configure pulses
 
+    def storage(self):
+        self.tdds_offset_register.set_to(self.tdds_offset_register, '+', self.cfg.delay_tdds)
+
     def body(self):
         self.pmod_trigger_sequence()
         self.tdds_offset_register.reset()
@@ -61,8 +64,7 @@ class RamseyNuclearXSwapDDRF(StandardOps, NVAveragerProgram):
         
         # e-n CROTX(pi/2)
         self.cpmg_xy8_gate(gate_index=2, pi_2_pulse_before=False, delay_tau_tdds=self.cfg.delay_tdds_gate_crxpi2, n_cpmg_pulses=self.cfg.n_cpmg_gate_crxpi2)
-        # ramsey wait tau
-        self.tdds_offset_register.set_to(self.tdds_offset_register, '+', self.cfg.delay_tdds)
+        self.storage()
 
         # e RY(pi/2)
         self.set_pulse_registers(ch=self.cfg.mw_channel, waveform="half_pi_0", freq=self.cfg.freq_freg, gain=self.cfg.mw_gain, phase=self.deg2reg(90))
