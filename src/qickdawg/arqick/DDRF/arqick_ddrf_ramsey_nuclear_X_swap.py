@@ -37,6 +37,8 @@ class RamseyNuclearXSwapDDRF(StandardOps, NVAveragerProgram):
         self.tdds_offset_register.set_to(self.tdds_offset_register, '+', self.cfg.delay_tdds)
 
     def body(self):
+        # electron phase left by a CROTX, absorbed in the pi/2 that follows it (cfg.e_phase_corr_pdegrees, default 0)
+        e_corr = float(getattr(self.cfg, "e_phase_corr_pdegrees", 0.0)) % 360
         self.pmod_trigger_sequence()
         self.tdds_offset_register.reset()
 
@@ -49,8 +51,8 @@ class RamseyNuclearXSwapDDRF(StandardOps, NVAveragerProgram):
         # e-n CROTX(pi/2)
         self.cpmg_xy8_gate(gate_index=0, pi_2_pulse_before=True, delay_tau_tdds=self.cfg.delay_tdds_gate_crxpi2, n_cpmg_pulses=self.cfg.n_cpmg_gate_crxpi2)
 
-        # e RX(pi/2)
-        self.set_pulse_registers(ch=self.cfg.mw_channel, waveform="half_pi_0", freq=self.cfg.freq_freg, gain=self.cfg.mw_gain, phase=self.deg2reg(0))
+        # e RX(pi/2), corrected for the electron phase left by the CROTX
+        self.set_pulse_registers(ch=self.cfg.mw_channel, waveform="half_pi_0", freq=self.cfg.freq_freg, gain=self.cfg.mw_gain, phase=self.deg2reg(e_corr))
         self.offset_computations(pi2_after=True, delay_tau_tdds=self.cfg.delay_tdds_gate_crxpi2)
         self.sync(self.treg_offset_register.page, self.treg_offset_register.addr)
         self.pulse(ch=self.cfg.mw_channel)
@@ -76,8 +78,8 @@ class RamseyNuclearXSwapDDRF(StandardOps, NVAveragerProgram):
         # e-n CROTX(pi/2)
         self.cpmg_xy8_gate(gate_index=3, pi_2_pulse_before=True, delay_tau_tdds=self.cfg.delay_tdds_gate_crxpi2, n_cpmg_pulses=self.cfg.n_cpmg_gate_crxpi2)
 
-        # e RX(pi/2)
-        self.set_pulse_registers(ch=self.cfg.mw_channel, waveform="half_pi_0", freq=self.cfg.freq_freg, gain=self.cfg.mw_gain, phase=self.deg2reg(0))
+        # e RX(pi/2), corrected for the electron phase left by the CROTX
+        self.set_pulse_registers(ch=self.cfg.mw_channel, waveform="half_pi_0", freq=self.cfg.freq_freg, gain=self.cfg.mw_gain, phase=self.deg2reg(e_corr))
         self.offset_computations(pi2_after=True, delay_tau_tdds=self.cfg.delay_tdds_gate_crxpi2)
         self.sync(self.treg_offset_register.page, self.treg_offset_register.addr)
         self.pulse(ch=self.cfg.mw_channel)
