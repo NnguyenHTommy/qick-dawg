@@ -10,7 +10,8 @@ cfg.chain_boundary_pulses : n + 1 entries: None (no electron pulse), ("half", MW
                             centered on the boundary; the first and the last must be "half";
                             or ("train", [(delay, MW phase deg), ...], rest): electron pi pulses between two gates, for example to
                             put the electron in ms=-1 for a direct RF pulse.  delay (tdds) counts from the boundary to the center of
-                            the first pi, then from center to center; the next gate starts rest (tdds) after the last center
+                            the first pi, then from center to center; the next gate starts rest (tdds) after the last center.
+                            A fourth entry, a MW phase in deg, adds an electron pi/2 at the start of the next gate
 A boundary lies one tau of the gate before it after that gate's last pi pulse, and one tau of the next gate before that
 gate's first pi pulse.  BellParityDDRF and SwapSweepDDRF have one common tau, so without an electron pulse they keep 2 tau
 between two gates.  Here that spacing is tau(before) + tau(after).
@@ -24,6 +25,7 @@ from qickdawg.arqick.arqick_ddrf_bell_parity import BellParityDDRF
 class TwoSpinChainDDRF(BellParityDDRF):
 
     has_pi_train = True         # ARTIQ runners that need the "train" entry refuse an older copy of this file
+    has_train_half_pi = True    # the same for its fourth entry
 
     required_cfg = [k for k in BellParityDDRF.required_cfg
                     if k not in ("C13_measurement_delay_tdds", "bell_boundary_phases_deg", "delay_tdds_gate_crxpi2",
@@ -95,10 +97,14 @@ class TwoSpinChainDDRF(BellParityDDRF):
                 for delay, phase in pulse[1]:
                     self.chain_pi_after(phase, last + int(delay))
                     last = 0
-                self.shift(last + int(pulse[2]) - tau)  # first pi of the next gate: rest + tau after the last center
+                if len(pulse) > 3 and pulse[3] is not None:
+                    self.chain_half_pi(pulse[3], last + int(pulse[2]))
+                else:
+                    self.shift(last + int(pulse[2]) - tau)  # first pi of the next gate: rest + tau after the last center
             else:
                 raise ValueError("A boundary pulse is None, ('half', phase), ('pi', phase) or ('train', pulses, rest).")
-            self.cpmg_xy8_gate(gate_index=i, pi_2_pulse_before=pulse is not None and pulse[0] == "half",
+            half = pulse is not None and (pulse[0] == "half" or (pulse[0] == "train" and len(pulse) > 3 and pulse[3] is not None))
+            self.cpmg_xy8_gate(gate_index=i, pi_2_pulse_before=half,
                                delay_tau_tdds=tau, n_cpmg_pulses=n)
         self.shift(gaps[-1])
         self.chain_half_pi(pulses[-1][1], taus[-1])
