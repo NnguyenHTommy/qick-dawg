@@ -4,6 +4,9 @@ The host sweeps RF_duration_tdds; RF_guard_tdds is a fixed guard on each side.
 Reduced swap/repump prepares nuclear Z. After the direct RF pulse, the host's
 unconditional DDRF +X gate maps Z to -Y before conditional CRY(-/+pi/2) analysis
 and electron RY(-pi/2) tomography. Use calibrated pi/2 pulse area and N=4k.
+
+cfg.e_phase_corr_pdegrees (default 0, as in the Ramsey, Z-check and Bell programs) is added to the second electron pi/2 of
+each pair: the phase that the electron gathers during the conditional gate between the two pulses.
 """
 
 from numbers import Integral
@@ -12,6 +15,8 @@ from qickdawg.nvpulsing.nvaverageprogram import NVAveragerProgram
 from qickdawg.arqick.standard_ops import StandardOps
 
 class RabiNuclearZSwapDirectRF(StandardOps, NVAveragerProgram):
+
+    has_e_phase_corr = True     # the ARTIQ runner refuses a correction with an older copy of this file, which would ignore it
 
     required_cfg = [
         # params that usually won't change
@@ -106,6 +111,7 @@ class RabiNuclearZSwapDirectRF(StandardOps, NVAveragerProgram):
         self.tdds_offset_register.set_to(self.tdds_offset_register, '+', remaining)
 
     def body(self):
+        e_corr = float(getattr(self.cfg, "e_phase_corr_pdegrees", 0.0)) % 360
         self.pmod_trigger_sequence()
         self.tdds_offset_register.reset()
 
@@ -118,8 +124,8 @@ class RabiNuclearZSwapDirectRF(StandardOps, NVAveragerProgram):
         # e-n CROTX(pi/2)
         self.cpmg_xy8_gate(gate_index=0, pi_2_pulse_before=True, delay_tau_tdds=self.cfg.delay_tdds_gate_crxpi2, n_cpmg_pulses=self.cfg.n_cpmg_gate_crxpi2)
 
-        # e RX(pi/2)
-        self.set_pulse_registers(ch=self.cfg.mw_channel, waveform="half_pi_0", freq=self.cfg.freq_freg, gain=self.cfg.mw_gain, phase=self.deg2reg(0))
+        # e RX(pi/2), + e_corr
+        self.set_pulse_registers(ch=self.cfg.mw_channel, waveform="half_pi_0", freq=self.cfg.freq_freg, gain=self.cfg.mw_gain, phase=self.deg2reg(e_corr))
         self.offset_computations(pi2_after=True, delay_tau_tdds=self.cfg.delay_tdds_gate_crxpi2)
         self.sync(self.treg_offset_register.page, self.treg_offset_register.addr)
         self.pulse(ch=self.cfg.mw_channel)
@@ -192,8 +198,8 @@ class RabiNuclearZSwapDirectRF(StandardOps, NVAveragerProgram):
         # e-n CRY(-/+pi/2): the host selects -Y, including common-Z compensation.
         self.cpmg_xy8_gate(gate_index=3, pi_2_pulse_before=True, delay_tau_tdds=self.cfg.delay_tdds_gate_crxpi2, n_cpmg_pulses=self.cfg.n_cpmg_gate_crxpi2)
 
-        # e RX(pi/2)
-        self.set_pulse_registers(ch=self.cfg.mw_channel, waveform="half_pi_0", freq=self.cfg.freq_freg, gain=self.cfg.mw_gain, phase=self.deg2reg(0))
+        # e RX(pi/2), + e_corr
+        self.set_pulse_registers(ch=self.cfg.mw_channel, waveform="half_pi_0", freq=self.cfg.freq_freg, gain=self.cfg.mw_gain, phase=self.deg2reg(e_corr))
         self.offset_computations(pi2_after=True, delay_tau_tdds=self.cfg.delay_tdds_gate_crxpi2)
         self.sync(self.treg_offset_register.page, self.treg_offset_register.addr)
         self.pulse(ch=self.cfg.mw_channel)
