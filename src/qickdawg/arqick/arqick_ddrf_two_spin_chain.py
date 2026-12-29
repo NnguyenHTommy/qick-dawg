@@ -7,18 +7,23 @@ cfg.chain_gate_tau_tdds   : tau of every gate (tdds)
 cfg.chain_gate_n_cpmg     : pi pulses of every gate
 cfg.chain_gap_tdds        : extra idle time in front of every boundary, n + 1 entries (0, optical re-pump, wait)
 cfg.chain_boundary_pulses : n + 1 entries: None (no electron pulse), ("half", MW phase deg) or ("pi", MW phase deg),
-                            centered on the boundary; the first and the last must be "half"
+                            centered on the boundary; the first and the last must be "half";
+                            or ("train", [(delay, MW phase deg), ...], rest): electron pi pulses between two gates, for example to
+                            put the electron in ms=-1 for a direct RF pulse.  delay (tdds) counts from the boundary to the center of
+                            the first pi, then from center to center; the next gate starts rest (tdds) after the last center
 A boundary lies one tau of the gate before it after that gate's last pi pulse, and one tau of the next gate before that
 gate's first pi pulse.  BellParityDDRF and SwapSweepDDRF have one common tau, so without an electron pulse they keep 2 tau
 between two gates.  Here that spacing is tau(before) + tau(after).
 The RF of every gate (its own frequency, amplitude and phase) is in the AWG waveform, which the host builds.
-DRAFT (Claude, 2026-12-28) - never run on hardware.
+Runs on hardware since 61445 (2026-12-28).  The "train" entry is a DRAFT (Claude, 2026-12-28), never run on hardware.
 '''
 
 from qickdawg.arqick.arqick_ddrf_bell_parity import BellParityDDRF
 
 
 class TwoSpinChainDDRF(BellParityDDRF):
+
+    has_pi_train = True         # ARTIQ runners that need the "train" entry refuse an older copy of this file
 
     required_cfg = [k for k in BellParityDDRF.required_cfg
                     if k not in ("C13_measurement_delay_tdds", "bell_boundary_phases_deg", "delay_tdds_gate_crxpi2",
@@ -52,6 +57,18 @@ class TwoSpinChainDDRF(BellParityDDRF):
         self.pulse(ch=cfg.mw_channel)
         self.sync_all()
 
+    def chain_pi_after(self, phase_deg, delay):
+        """Electron pi, centered delay (tdds) after the center of the last pi pulse."""
+        cfg = self.cfg
+        if not self.pi_len_tdds + self.pi_len_unused_tdds <= delay < 2**30:
+            raise ValueError("Two electron pi pulses need more than one pulse packet and less than 2**30 tdds between them.")
+        self.shift(delay)
+        self.offset_computations(pi2_after=False, delay_tau_tdds=0)
+        self.phase_register.set_to(self.deg2reg(phase_deg % 360), physical_unit=False)
+        self.sync(self.treg_offset_register.page, self.treg_offset_register.addr)
+        self.pulse(ch=cfg.mw_channel)
+        self.sync_all()
+
     def body(self):
         cfg = self.cfg
         taus, ns = list(cfg.chain_gate_tau_tdds), list(cfg.chain_gate_n_cpmg)
@@ -73,8 +90,14 @@ class TwoSpinChainDDRF(BellParityDDRF):
             elif pulse[0] == "pi":
                 self.chain_pi(pulse[1], before)
                 self.shift(-tau)                        # pi to pi: one tau after the boundary
+            elif pulse[0] == "train":
+                last = before                           # the last pi pulse of the gate before is one tau away from the boundary
+                for delay, phase in pulse[1]:
+                    self.chain_pi_after(phase, last + int(delay))
+                    last = 0
+                self.shift(last + int(pulse[2]) - tau)  # first pi of the next gate: rest + tau after the last center
             else:
-                raise ValueError("A boundary pulse is None, ('half', phase) or ('pi', phase).")
+                raise ValueError("A boundary pulse is None, ('half', phase), ('pi', phase) or ('train', pulses, rest).")
             self.cpmg_xy8_gate(gate_index=i, pi_2_pulse_before=pulse is not None and pulse[0] == "half",
                                delay_tau_tdds=tau, n_cpmg_pulses=n)
         self.shift(gaps[-1])
